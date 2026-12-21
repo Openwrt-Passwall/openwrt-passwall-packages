@@ -30,9 +30,14 @@ PKG_BUILD_PARALLEL:=1
 
 # node compile is slow, so do not use it, download node manually.
 # PACKAGE_smartdns-ui:node/host
-PKG_BUILD_DEPENDS:=PACKAGE_smartdns-ui:rust/host
+ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
+  RUST_MK_DIR:=$(INCLUDE_DIR)
+else
+  RUST_MK_DIR:=$(TOPDIR)/feeds/packages/lang/rust
+  PKG_BUILD_DEPENDS+=PACKAGE_smartdns-ui:rust/host
+endif
 
-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
+include $(RUST_MK_DIR)/rust-package.mk
 include $(INCLUDE_DIR)/package.mk
 
 MAKE_VARS += VER=$(PKG_VERSION)
