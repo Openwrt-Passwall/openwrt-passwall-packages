@@ -178,11 +178,11 @@ jobs:
             source_version_head: PKG_SOURCE_VERSION:=
             hash_head: PKG_HASH:=
             release_api_command: >
-              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/pymumu/smartdns/releases?per_page=100" | jq -r 'map(select((.prerelease|not) and (.tag_name|startswith("Release")))) | first | .tag_name'
+              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns/releases?per_page=100" | jq -r 'map(select((.prerelease|not) and (.tag_name|startswith("Release")))) | first | .tag_name'
             prerelease_api_command: >
-              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/pymumu/smartdns/releases?per_page=100" | jq -r 'map(select(.tag_name|startswith("Release"))) | first | .tag_name'
-            tag_commit_api_url: https://api.github.com/repos/pymumu/smartdns/commits/
-            release_download_url: https://codeload.github.com/pymumu/smartdns/tar.gz/
+              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns/releases?per_page=100" | jq -r 'map(select(.tag_name|startswith("Release"))) | first | .tag_name'
+            tag_commit_api_url: https://api.github.com/repos/smartdns/smartdns/commits/
+            release_download_url: https://codeload.github.com/smartdns/smartdns/tar.gz/
 
           # smartdns-webui has no regular releases, so it tracks the latest commit of the default branch
           - pakcages: smartdns-webui
@@ -191,10 +191,10 @@ jobs:
             version_head: SMARTDNS_WEBUI_SOURCE_VERSION:=
             hash_head: SMARTDNS_WEBUI_HASH:=
             release_api_command: >
-              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/pymumu/smartdns-webui/commits?per_page=1" | jq -r 'first | .sha'
+              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns-webui/commits?per_page=1" | jq -r 'first | .sha'
             prerelease_api_command: >
-              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/pymumu/smartdns-webui/commits?per_page=1" | jq -r 'first | .sha'
-            release_download_url: https://codeload.github.com/pymumu/smartdns-webui/tar.gz/
+              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns-webui/commits?per_page=1" | jq -r 'first | .sha'
+            release_download_url: https://codeload.github.com/smartdns/smartdns-webui/tar.gz/
 
           - pakcages: v2ray-plugin
             update_type: single
