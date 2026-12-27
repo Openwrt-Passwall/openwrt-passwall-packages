@@ -1,5 +1,5 @@
 #
-# Description: Open a PR against pymumu/openwrt-smartdns when smartdns / smartdns-webui is updated.
+# Description: Open a PR against smartdns/openwrt-smartdns when smartdns / smartdns-webui is updated.
 # Triggered by "Auto update packages v3" (workflow_dispatch), or manually.
 #
 name: "Sync smartdns to upstream"
@@ -34,7 +34,7 @@ jobs:
           VERSION: ${{ github.event.inputs.version }}
           VALUES: ${{ github.event.inputs.values }}
         run: |
-          UPSTREAM="pymumu/openwrt-smartdns"
+          UPSTREAM="smartdns/openwrt-smartdns"
           title="$PACKAGE: update to $VERSION"
           branch="patches-$PACKAGE-$VERSION"
 
