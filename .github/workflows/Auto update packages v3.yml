@@ -180,7 +180,16 @@ jobs:
             release_api_command: >
               curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns/releases?per_page=100" | jq -r 'map(select((.prerelease|not) and (.tag_name|startswith("Release")))) | first | .tag_name'
             prerelease_api_command: >
-              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns/releases?per_page=100" | jq -r 'map(select(.tag_name|startswith("Release"))) | first | .tag_name'
+              curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/smartdns/smartdns/releases?per_page=100" | jq -r '
+                (first) as $latest |
+                if ($latest.tag_name | startswith("Release")) then
+                  $latest.tag_name
+                else
+                  (map(select(.tag_name | startswith("Release"))) | first | .tag_name | sub("^Release"; "")) as $base |
+                  ($latest.published_at[0:10] | gsub("-"; "")) as $date |
+                  "\($latest.tag_name)|\($base).\($date)"
+                end
+              '
             tag_commit_api_url: https://api.github.com/repos/smartdns/smartdns/commits/
             release_download_url: https://codeload.github.com/smartdns/smartdns/tar.gz/
 
@@ -297,9 +306,15 @@ jobs:
             fi
 
             if [ "${{ matrix.update_type }}" == "smartdns_release" ]; then
-              # Keep the raw tag (e.g. Release48.5-RC1) for the commit lookup; the version becomes 48.5_rc1
-              New_PKG_TAG="$New_PKG_VERSION"
-              New_PKG_VERSION=$(echo "$New_PKG_TAG" | sed -e 's/^Release//' | tr 'A-Z-' 'a-z_')
+              if [[ "$New_PKG_VERSION" == *"|"* ]]; then
+                # 命中 nightly 等非 Release 开头的 tag，格式为 "nightly|48.5.20261230"
+                New_PKG_TAG="${New_PKG_VERSION%%|*}"
+                New_PKG_VERSION=$(echo "${New_PKG_VERSION#*|}" | tr 'A-Z-' 'a-z_')
+              else
+                # Keep the raw tag (e.g. Release48.5-RC1) for the commit lookup; the version becomes 48.5_rc1
+                New_PKG_TAG="$New_PKG_VERSION"
+                New_PKG_VERSION=$(echo "$New_PKG_TAG" | sed -e 's/^Release//' | tr 'A-Z-' 'a-z_')
+              fi
             fi
 
             echo "Current version of ${{ matrix.pakcages }}: $Old_PKG_VERSION"
