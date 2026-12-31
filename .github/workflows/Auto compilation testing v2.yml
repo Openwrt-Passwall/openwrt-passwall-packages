@@ -34,7 +34,7 @@ jobs:
           - x86-64
           - rockchip-armv8
           - sunxi-cortexa7
-          - ramips-rt288x
+          - ramips-mt7621
           - ath79-generic
           - ipq806x-generic
 
@@ -75,7 +75,7 @@ jobs:
         if: env.SKIP_BUILD == 'false'
         uses: openwrt/gh-action-sdk@main
         env:
-          ARCH: ${{ matrix.arch }}-snapshot
+          ARCH: ${{ matrix.arch }}-openwrt-25.12
           FEEDNAME: passwall_packages
           PACKAGES: ${{ env.PACKAGES }}
           V: s
