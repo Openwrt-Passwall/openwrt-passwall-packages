@@ -1,17 +1,17 @@
 #
 # Copyright (c) 2023-2026 SMALLPROGRAM <https://github.com/smallprogram>
-# Description: Automated compilation testing (Powered by Official OpenWrt SDK - Snapshot)
+# Description: Automated compilation testing (Powered by smallprogram/gh-action-sdk)
 #
 
 name: Auto compilation testing v2
 
 on:
-  #push:
-  #  branches:
-  #    - main
-  #  paths-ignore:
-  #    - '**.md'
-  #    - '.github/**'
+  # push:
+  #   branches:
+  #     - main
+  #   paths-ignore:
+  #     - '**.md'
+  #     - '.github/**'
   pull_request:
     branches:
       - main
@@ -19,17 +19,67 @@ on:
       - '**.md'
       - '.github/**'
       - 'smartdns/**'
+
 env:
   TZ: Asia/Shanghai
+  # 保持与 25.12 分支同步（如需固定具体正式版，可改为如 -25.12.7）
+  sdk_suffix: "-openwrt-25.12"
 
 jobs:
-  job_auto_compile:
+  job_detect_changes:
+    name: Detect Changed Packages
     runs-on: ubuntu-26.04
+    outputs:
+      has_changes: ${{ steps.detect-changes.outputs.has_changes }}
+      packages: ${{ steps.detect-changes.outputs.packages }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@main
+        with:
+          fetch-depth: 0
+
+      - name: Detect Changed Packages
+        id: detect-changes
+        run: |
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            BASE_SHA=$(git merge-base "refs/remotes/origin/${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}")
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+            echo "Detected PR event."
+          else
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.event.after }}"
+            echo "Detected Push event."
+          fi
+
+          CHANGED_PKGS=""
+          while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            [ "$dir" = "smartdns" ] && continue
+            # 仅保留实际存在 Makefile 的包目录，自动过滤根目录文件、隐藏目录和已删除的包
+            if [ -f "$dir/Makefile" ]; then
+              CHANGED_PKGS="${CHANGED_PKGS:+$CHANGED_PKGS }$dir"
+            fi
+          done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | awk -F'/' 'NF > 1 {print $1}' | sort -u)
+
+          echo "Changed packages: $CHANGED_PKGS"
+
+          if [ -z "$CHANGED_PKGS" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No package changes detected, skipping build."
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "packages=$CHANGED_PKGS" >> "$GITHUB_OUTPUT"
+          fi
+
+  job_auto_compile:
     name: Build ${{ matrix.arch }}
+    needs: job_detect_changes
+    if: needs.job_detect_changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-       # 这些架构我感觉应该可以覆盖了全部主流指令集：包含 x86, ARM64, ARM32, MIPS (LE), MIPS (BE)。
+        # 覆盖全部主流指令集：x86, ARM64, ARM32, MIPS (LE), MIPS (BE)
         arch:
           - x86-64
           - rockchip-armv8
@@ -42,40 +92,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@main
         with:
-          fetch-depth: 0 
+          path: feed_packages
 
-      - name: Detect Changed Packages
-        id: detect-changes
+      - name: Prepare artifact directories
         run: |
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            BASE_SHA=$(git merge-base refs/remotes/origin/${{ github.base_ref }} ${{ github.event.pull_request.head.sha }})
-            HEAD_SHA=${{ github.event.pull_request.head.sha }}
-            echo "Detected PR event."
-          else
-            BASE_SHA=${{ github.event.before }}
-            HEAD_SHA=${{ github.event.after }}
-            echo "Detected Push event."
-          fi
-          
-          
-          CHANGED_PKGS=$(git diff --name-only $BASE_SHA $HEAD_SHA | awk -F'/' '{print $1}' | sort -u | grep -v '^\.' | grep -vx 'smartdns' | tr '\n' ' ')
-          
-          echo "Changed packages: $CHANGED_PKGS"
-          
-          
-          if [ -z "$(echo $CHANGED_PKGS | tr -d ' ')" ]; then
-            echo "SKIP_BUILD=true" >> $GITHUB_ENV
-            echo "No package changes detected, skipping build."
-          else
-            echo "SKIP_BUILD=false" >> $GITHUB_ENV
-            echo "PACKAGES=$CHANGED_PKGS" >> $GITHUB_ENV
-          fi
+          mkdir -p "${{ github.workspace }}/artifacts"
 
-      - name: Build packages with Official OpenWrt SDK
-        if: env.SKIP_BUILD == 'false'
-        uses: openwrt/gh-action-sdk@main
+      - name: Build packages with OpenWrt SDK
+        uses: smallprogram/gh-action-sdk@main
         env:
-          ARCH: ${{ matrix.arch }}-openwrt-25.12
+          ARCH: ${{ matrix.arch }}${{ env.sdk_suffix }}
           FEEDNAME: passwall_packages
-          PACKAGES: ${{ env.PACKAGES }}
+          FEED_DIR: ${{ github.workspace }}/feed_packages
+          PACKAGES: ${{ needs.job_detect_changes.outputs.packages }}
+          ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
+          # 如需跳过补丁 refresh 或 init 脚本格式校验，可取消下面两行注释
+          # NO_REFRESH_CHECK: 1
+          # NO_SHFMT_CHECK: 1
           V: s
+          PRE_BUILD_SCRIPT: |
+            echo "Start applying the patch"
+
+            rm -rf temp_resp
+            git clone --depth 1 -b master --single-branch https://github.com/openwrt/packages.git temp_resp
+            echo "update golang version"
+            rm -rf feeds/packages/lang/golang
+            cp -r temp_resp/lang/golang feeds/packages/lang
+            rm -rf temp_resp
+
+            git clone --depth 1 -b main --single-branch https://github.com/openwrt/openwrt.git temp_resp
+            cp -f temp_resp/scripts/patch-kernel.sh scripts/
+            rm -rf temp_resp
+
+            ./scripts/feeds update -i
+            ./scripts/feeds install -a
+
+            echo "Patch application completed"
