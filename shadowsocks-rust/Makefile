@@ -17,7 +17,7 @@ PKG_BUILD_PARALLEL:=1
 
 RUST_PKG_FEATURES:=local-redir
 
-PKG_VENDOR_HASH:=skip
+PKG_VENDOR_HASH:=477a525e9b11d4c90ded6629552548d00a32675ec6f6f18ee45c98447e54b5f3
 
 ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
   RUST_MK_DIR:=$(INCLUDE_DIR)
@@ -26,7 +26,7 @@ ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
   PKG_SOURCE_URL:=@OPENWRT
   PKG_VENDOR_REPO:=shadowsocks/shadowsocks-rust
   PKG_VENDOR_TAG:=v$(PKG_VERSION)
-  PKG_HASH:=skip
+  PKG_HASH:=6d54e82ce2d9309efe2c6f6d134a44629abfc85e2262678eb316e0fcb99cec01
 else
   RUST_MK_DIR:=$(TOPDIR)/feeds/packages/lang/rust
   PKG_BUILD_DEPENDS+=rust/host
