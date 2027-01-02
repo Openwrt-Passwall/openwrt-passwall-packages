@@ -18,7 +18,15 @@ on:
       is_update_from_prerelease:
         description: 'is update from prerelease'
         required: false
-        default: 'false'  
+        default: 'false'
+      force_update:
+        description: 'Force refresh hash even if version is unchanged'
+        required: false
+        default: 'false'
+      target_package:
+        description: 'Only run for a specific package (empty = all)'
+        required: false
+        default: ''
   schedule:
     - cron: "11 */4 * * *"
 env:
@@ -138,10 +146,12 @@ jobs:
               curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/klzgrad/naiveproxy/releases" | jq -r 'first | .tag_name' | sed -e 's/.*v//'
 
           - pakcages: shadow-tls
-            update_type: single
+            update_type: rust_vendor
             folder: shadow-tls
             version_head: PKG_VERSION:=
             hash_head: PKG_HASH:=
+            vendor_repo: ihciah/shadow-tls
+            vendor_tag_prefix: v
             release_api_command: >
               curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/ihciah/shadow-tls/releases" | jq -r 'map(select(.prerelease|not)) | first | .tag_name' | sed -e 's/.*v//'
             prerelease_api_command: >
@@ -149,10 +159,12 @@ jobs:
             release_download_url: https://codeload.github.com/ihciah/shadow-tls/tar.gz/v
 
           - pakcages: shadowsocks-rust
-            update_type: single
+            update_type: rust_vendor
             folder: shadowsocks-rust
             version_head: PKG_VERSION:=
             hash_head: PKG_HASH:=
+            vendor_repo: shadowsocks/shadowsocks-rust
+            vendor_tag_prefix: v
             release_api_command: >
               curl -sL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/shadowsocks/shadowsocks-rust/releases" | jq -r 'map(select(.prerelease|not)) | first | .tag_name' | sed -e 's/.*v//'
             prerelease_api_command: >
@@ -279,6 +291,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           is_continue=true
+          if [ -n "${{ github.event.inputs.target_package }}" ] && [ "${{ github.event.inputs.target_package }}" != "${{ matrix.pakcages }}" ]; then
+            is_continue=false
+          fi
           if [ "${{ github.event.inputs.is_update_geodata }}" != "true" ] && [ "${{ matrix.is_geodata }}" == "true" ]; then
             is_continue=false
           fi
@@ -344,8 +359,16 @@ jobs:
             echo "Version comparison result: $result"
 
             if [[ $result -eq 0 ]]; then
-              echo "status=failure" >> $GITHUB_OUTPUT
-              echo "${{ matrix.pakcages }} is already the latest version ($New_PKG_VERSION), no update required"
+              if [ "${{ github.event.inputs.force_update }}" = "true" ] || \
+                 { [ "${{ matrix.update_type }}" = "rust_vendor" ] && grep -qE '^[[:space:]]*PKG_HASH:=skip$' Makefile; }; then
+                echo "Forcing hash refresh for ${{ matrix.pakcages }} ($New_PKG_VERSION)"
+                echo "New_PKG_VERSION=$New_PKG_VERSION" >> $GITHUB_OUTPUT
+                echo "New_PKG_TAG=$New_PKG_TAG" >> $GITHUB_OUTPUT
+                echo "status=success" >> $GITHUB_OUTPUT
+              else
+                echo "status=failure" >> $GITHUB_OUTPUT
+                echo "${{ matrix.pakcages }} is already the latest version ($New_PKG_VERSION), no update required"
+              fi
             elif [[ $result -eq 1 ]]; then
               echo "New_PKG_VERSION=$New_PKG_VERSION" >> $GITHUB_OUTPUT
               echo "New_PKG_TAG=$New_PKG_TAG" >> $GITHUB_OUTPUT
@@ -391,6 +414,72 @@ jobs:
             echo "❌ Download failed: $DOWNLOAD_URL"
             exit 1 
           fi
+
+      - name: Update Rust Vendor Package
+        if: steps.check.outputs.status == 'success' && matrix.update_type == 'rust_vendor' && !cancelled()
+        run: |
+          command -v zstd >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y zstd)
+
+          cd "$GITHUB_WORKSPACE/${{ matrix.folder }}"
+          New_PKG_VERSION="${{ steps.check.outputs.New_PKG_VERSION }}"
+          TAG="${{ matrix.vendor_tag_prefix }}${New_PKG_VERSION}"
+          SRC_FILE="/tmp/${{ matrix.pakcages }}-${New_PKG_VERSION}.tar.gz"
+          VENDOR_FILE="/tmp/${{ matrix.pakcages }}-${New_PKG_VERSION}-vendor.tar.zst"
+
+          DOWNLOAD_URL="${{ matrix.release_download_url }}${New_PKG_VERSION}"
+          if curl -fsSL -o "$SRC_FILE" "$DOWNLOAD_URL"; then
+            echo "✅ Source download successful: $DOWNLOAD_URL"
+            SOURCE_HASH=$(sha256sum "$SRC_FILE" | awk '{print $1}')
+          else
+            echo "❌ Source download failed: $DOWNLOAD_URL"
+            exit 1
+          fi
+
+          # 构造最小 OpenWrt 目录结构，供脚本定位 staging_dir/host/bin/zstd
+          mkdir -p /tmp/openwrt/scripts /tmp/openwrt/staging_dir/host/bin
+          ln -sf "$(command -v zstd)" /tmp/openwrt/staging_dir/host/bin/zstd
+          ln -sf "$(command -v tar)" /tmp/openwrt/staging_dir/host/bin/tar
+          if command -v cargo >/dev/null 2>&1; then
+            ln -sf "$(command -v cargo)" /tmp/openwrt/staging_dir/host/bin/cargo
+          fi
+          
+          cat <<'EOF' > /tmp/openwrt/staging_dir/host/bin/mkhash
+          #!/bin/sh
+          algo="$1"
+          shift
+          case "$algo" in
+            sha256) sha256sum "$@" | awk '{print $1}' ;;
+            md5)    md5sum "$@" | awk '{print $1}' ;;
+            *)      echo "Unsupported algo: $algo" >&2; exit 1 ;;
+          esac
+          EOF
+          chmod +x /tmp/openwrt/staging_dir/host/bin/mkhash
+
+          curl -fsSL -o /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh \
+            "https://raw.githubusercontent.com/openwrt/openwrt/main/scripts/gen-cargo-vendor-tarball.sh"
+          chmod +x /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh
+
+          /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh github \
+            "${{ matrix.vendor_repo }}" \
+            "$TAG" \
+            "${{ matrix.pakcages }}" \
+            "$New_PKG_VERSION" \
+            --cached-source "$SRC_FILE" \
+            --output "$VENDOR_FILE" \
+            --hash "skip" \
+            --top-dir "${{ matrix.pakcages }}-${New_PKG_VERSION}" \
+            --quiet
+
+          VENDOR_HASH=$(sha256sum "$VENDOR_FILE" | awk '{print $1}')
+          rm -f "$SRC_FILE" "$VENDOR_FILE"
+
+          sed -i "s/^${{ matrix.version_head }}.*/${{ matrix.version_head }}${New_PKG_VERSION}/" Makefile
+          sed -i "s/^PKG_VENDOR_HASH:=.*/PKG_VENDOR_HASH:=${SOURCE_HASH}/" Makefile
+          sed -i "/\$(PKG_VENDOR_HASH)/!s/^\([[:space:]]*PKG_HASH:=\).*/\1${VENDOR_HASH}/" Makefile
+
+          echo "✅ Updated ${{ matrix.pakcages }} to ${New_PKG_VERSION}"
+          echo "   PKG_VENDOR_HASH=${SOURCE_HASH}"
+          echo "   PKG_HASH=${VENDOR_HASH}"
 
       - name: Update SmartDNS (release tag + commit)
         if: steps.check.outputs.status == 'success' && matrix.update_type == 'smartdns_release' && !cancelled()
@@ -563,6 +652,10 @@ jobs:
             git config --global user.name "David Mandy"
 
             echo "No duplicate found, will create PR."
+            if git diff --quiet; then
+              echo "No changes detected in Makefile, skipping PR."
+              exit 0
+            fi
             git checkout -b "$branch"
             git add .
             git commit -m "${{ matrix.pakcages }}: update to ${{ steps.update.outputs.version }}"
