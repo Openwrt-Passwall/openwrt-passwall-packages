@@ -85,7 +85,7 @@ endef
 define Package/smartdns-ui
   $(Package/smartdns/default)
   TITLE:=smartdns dashboard
-  DEPENDS:=+smartdns $(RUST_ARCH_DEPENDS)
+  DEPENDS:=+smartdns $(if $(RUST_PKG_DEPENDS),$(RUST_PKG_DEPENDS),$(RUST_ARCH_DEPENDS))
 endef
 
 define Package/smartdns-ui/description
