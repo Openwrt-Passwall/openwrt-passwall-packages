@@ -435,11 +435,19 @@ jobs:
             exit 1
           fi
 
-          curl -fsSL -o /tmp/gen-cargo-vendor-tarball.sh \
-            "https://raw.githubusercontent.com/openwrt/openwrt/main/scripts/gen-cargo-vendor-tarball.sh"
-          chmod +x /tmp/gen-cargo-vendor-tarball.sh
+          # 构造最小 OpenWrt 目录结构，供脚本定位 staging_dir/host/bin/zstd
+          mkdir -p /tmp/openwrt/scripts /tmp/openwrt/staging_dir/host/bin
+          ln -sf "$(command -v zstd)" /tmp/openwrt/staging_dir/host/bin/zstd
+          ln -sf "$(command -v tar)" /tmp/openwrt/staging_dir/host/bin/tar
+          if command -v cargo >/dev/null 2>&1; then
+            ln -sf "$(command -v cargo)" /tmp/openwrt/staging_dir/host/bin/cargo
+          fi
 
-          /tmp/gen-cargo-vendor-tarball.sh github \
+          curl -fsSL -o /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh \
+            "https://raw.githubusercontent.com/openwrt/openwrt/main/scripts/gen-cargo-vendor-tarball.sh"
+          chmod +x /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh
+
+          /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh github \
             "${{ matrix.vendor_repo }}" \
             "$TAG" \
             "${{ matrix.pakcages }}" \
