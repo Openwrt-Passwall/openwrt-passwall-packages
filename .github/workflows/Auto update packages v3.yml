@@ -442,6 +442,18 @@ jobs:
           if command -v cargo >/dev/null 2>&1; then
             ln -sf "$(command -v cargo)" /tmp/openwrt/staging_dir/host/bin/cargo
           fi
+          
+          cat <<'EOF' > /tmp/openwrt/staging_dir/host/bin/mkhash
+          #!/bin/sh
+          algo="$1"
+          shift
+          case "$algo" in
+            sha256) sha256sum "$@" | awk '{print $1}' ;;
+            md5)    md5sum "$@" | awk '{print $1}' ;;
+            *)      echo "Unsupported algo: $algo" >&2; exit 1 ;;
+          esac
+          EOF
+          chmod +x /tmp/openwrt/staging_dir/host/bin/mkhash
 
           curl -fsSL -o /tmp/openwrt/scripts/gen-cargo-vendor-tarball.sh \
             "https://raw.githubusercontent.com/openwrt/openwrt/main/scripts/gen-cargo-vendor-tarball.sh"
