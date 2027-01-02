@@ -14,7 +14,7 @@ PKG_LICENSE_FILES:=LICENSE
 
 PKG_BUILD_PARALLEL:=1
 
-PKG_VENDOR_HASH:=skip
+PKG_VENDOR_HASH:=1d1d436734823ba0302de6e91883ed892ea710769c722a139990194ff5837224
 
 ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
   RUST_MK_DIR:=$(INCLUDE_DIR)
@@ -23,7 +23,7 @@ ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
   PKG_SOURCE_URL:=@OPENWRT
   PKG_VENDOR_REPO:=ihciah/shadow-tls
   PKG_VENDOR_TAG:=v$(PKG_VERSION)
-  PKG_HASH:=skip
+  PKG_HASH:=eed8683073d6301bcd6a0ab8a9f6ec0b90d1a86f9822d29c6d96e38b9390e447
 else
   RUST_MK_DIR:=$(TOPDIR)/feeds/packages/lang/rust
   PKG_BUILD_DEPENDS+=rust/host
